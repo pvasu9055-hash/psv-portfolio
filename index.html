@@ -605,27 +605,32 @@ footer{border-top:1px solid var(--border);padding:24px 48px;display:flex;justify
   <div class="wrap">
     <div class="ai-grid">
       <div>
-        <div class="ai-tag"><div class="dot"></div>Live AI Feature</div>
-        <h2 class="ai-h">Ask My<br>AI Assistant</h2>
-        <p class="ai-p">Powered by Claude API. Ask anything about my skills, projects, experience, or tech stack.</p>
+        <div class="ai-tag"><div class="dot"></div>Live Agentic AI</div>
+        <h2 class="ai-h">Meet<br>VASU AI</h2>
+        <p class="ai-p">Not just a chatbot — an agent that reads the real portfolio data, calls real tools, and can navigate the site for you. Try a mode below or ask anything.</p>
+        <div class="hints" id="modeHints" style="margin-bottom:10px">
+          <button class="hbtn" onclick="startMode('recruiter')">→ I'M A RECRUITER</button>
+          <button class="hbtn" onclick="startMode('30sec')">→ 30 SEC</button>
+          <button class="hbtn" onclick="startMode('convince')">→ CONVINCE ME</button>
+        </div>
         <div class="hints">
-          <button class="hbtn" onclick="hint(this)">→ What projects has Vasu built?</button>
+          <button class="hbtn" onclick="hint(this)">→ Find my strongest Java backend project, open it, show architecture, evidence, and my resume</button>
           <button class="hbtn" onclick="hint(this)">→ What is Vasu's tech stack?</button>
-          <button class="hbtn" onclick="hint(this)">→ Why should I hire Vasu?</button>
+          <button class="hbtn" onclick="hint(this)">→ Show me his GitHub</button>
           <button class="hbtn" onclick="hint(this)">→ Tell me about CivilianShield</button>
         </div>
       </div>
       <div class="chat-box">
         <div class="chat-top">
-          <div class="chat-title"><div class="dot"></div>Vasu's AI Portfolio Assistant</div>
-          <span style="font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--dim);letter-spacing:2px">CLAUDE API</span>
+          <div class="chat-title"><div class="dot"></div>VASU AI — Agent Mode</div>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--dim);letter-spacing:2px">TOOL-CALLING</span>
         </div>
         <div class="chat-msgs" id="msgs">
-          <div class="msg b"><div class="mb">Hi! I'm Vasu's AI assistant. Ask me anything about his skills, projects, and experience. 👋</div><div class="mt">Just now</div></div>
+          <div class="msg b"><div class="mb">Hi! I'm VASU AI — I can answer questions about Vasu's skills and projects, and I can actually open projects, show architecture/evidence, and jump to his resume or GitHub for you. Try "I'M A RECRUITER" or ask me anything. 👋</div><div class="mt">Just now</div></div>
         </div>
         <div class="typing" id="typing"><div class="td"></div><div class="td"></div><div class="td"></div></div>
         <div class="chat-input">
-          <input type="text" id="inp" placeholder="Ask about Vasu...">
+          <input type="text" id="inp" placeholder="Ask VASU AI...">
           <button id="snd" onclick="send()">SEND</button>
         </div>
       </div>
@@ -760,6 +765,7 @@ const inpEl  = document.getElementById('inp');
 const typEl  = document.getElementById('typing');
 const sndEl  = document.getElementById('snd');
 const history = [];
+const resumePath = 'resume%20(1).pdf';
 
 function ts(){ return new Date().toLocaleTimeString('en',{hour:'2-digit',minute:'2-digit'}); }
 
@@ -769,6 +775,81 @@ function addMsg(text, role){
   d.innerHTML = `<div class="mb">${text.replace(/\n/g,'<br>')}</div><div class="mt">${ts()}</div>`;
   msgsEl.appendChild(d);
   msgsEl.scrollTop = msgsEl.scrollHeight;
+  return d;
+}
+
+// ---- VASU AI agent status trace ----
+const TOOL_LABELS = {
+  getProfile:'PROFILE', getSkills:'SKILLS', getExperience:'EXPERIENCE', getEducation:'EDUCATION',
+  getCertifications:'CERTS', getResume:'RESUME', getProjects:'PROJECTS', getProject:'PROJECT',
+  getProjectArchitecture:'ARCHITECTURE', getProjectEvidence:'EVIDENCE', getProjectCode:'CODE',
+  findProjectsByTechnology:'SEARCHING', findProjectsByRole:'SEARCHING', compareProjects:'COMPARING',
+  generateRecruiterSummary:'ANALYZING', generateQuickPitch:'ANALYZING',
+  getGitHubRepositories:'GITHUB', getGitHubRepository:'GITHUB', getGitHubActivity:'GITHUB',
+  navigateToSection:'NAVIGATING', openProject:'OPENING PROJECT', openArchitecture:'OPENING ARCHITECTURE',
+  openEvidence:'OPENING EVIDENCE', openResume:'OPENING RESUME', openGitHub:'OPENING GITHUB'
+};
+function addAgentTrace(steps){
+  if(!steps || !steps.length) return;
+  const labels = steps.map(s => (TOOL_LABELS[s.tool] || s.tool.toUpperCase()));
+  const d = document.createElement('div');
+  d.className = 'agent-trace';
+  d.style.cssText = 'font-family:"JetBrains Mono",monospace;font-size:9px;letter-spacing:1.5px;color:var(--lime);opacity:.75;margin:6px 2px 2px 2px;text-transform:uppercase';
+  d.textContent = '● ' + labels.join('  →  ') + '  →  ✓ COMPLETE';
+  msgsEl.appendChild(d);
+  msgsEl.scrollTop = msgsEl.scrollHeight;
+}
+
+// ---- VASU AI safe UI action dispatcher (allowlisted actions only) ----
+function executeAction(action){
+  switch(action.type){
+    case 'navigate': {
+      const el = document.getElementById(action.section);
+      if(el) el.scrollIntoView({behavior:'smooth', block:'start'});
+      else location.hash = '#' + action.section;
+      break;
+    }
+    case 'openProject':
+      openModal(action.projectId);
+      break;
+    case 'openArchitecture':
+      openModal(action.projectId);
+      appendModalSection('Architecture', action.architecture);
+      break;
+    case 'openEvidence':
+      openModal(action.projectId);
+      appendModalSection('Evidence', formatEvidence(action.evidence));
+      break;
+    case 'openResume':
+      window.open(resumePath, '_blank');
+      break;
+    case 'openGitHub':
+      window.open('https://github.com/pvasu9055-hash', '_blank');
+      break;
+    default:
+      console.warn('Unknown VASU AI action', action);
+  }
+}
+function formatEvidence(ev){
+  if(!ev) return 'No evidence documented.';
+  const parts = [];
+  if(ev.liveDemo) parts.push(`Live demo: ${ev.liveDemo}`);
+  if(ev.repository) parts.push(`Repository: ${ev.repository}`);
+  if(ev.technologiesUsed) parts.push(`Technologies: ${ev.technologiesUsed.join(', ')}`);
+  if(ev.featuresShipped) parts.push(`Features: ${ev.featuresShipped.join(', ')}`);
+  return parts.join('\n');
+}
+function appendModalSection(title, text){
+  const body = document.getElementById('pmodalBody');
+  if(!body || !text) return;
+  const existing = body.querySelector(`[data-vasu-section="${title}"]`);
+  if(existing) { existing.scrollIntoView({behavior:'smooth', block:'center'}); return; }
+  const sec = document.createElement('div');
+  sec.setAttribute('data-vasu-section', title);
+  sec.style.cssText = 'margin-top:20px;padding-top:20px;border-top:1px solid var(--border-hi)';
+  sec.innerHTML = `<div style="font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:2px;color:var(--lime);text-transform:uppercase;margin-bottom:8px">${title} · VASU AI</div><p style="color:var(--text);opacity:.85;line-height:1.7;font-size:13.5px;white-space:pre-line">${text}</p>`;
+  body.appendChild(sec);
+  sec.scrollIntoView({behavior:'smooth', block:'center'});
 }
 
 async function send(){
@@ -793,6 +874,10 @@ async function send(){
     const reply = data?.reply || 'Something went wrong.';
     history.push({role:'assistant', content: reply});
     addMsg(reply, 'b');
+    if(data.steps && data.steps.length) addAgentTrace(data.steps);
+    if(data.actions && data.actions.length){
+      data.actions.forEach((action, i) => setTimeout(()=>executeAction(action), i*250));
+    }
   } catch(e){
     typEl.classList.remove('show');
     addMsg('Connection error. Please try again.', 'b');
@@ -804,6 +889,20 @@ async function send(){
 
 inpEl.addEventListener('keydown', e=>{ if(e.key==='Enter') send(); });
 function hint(btn){ inpEl.value = btn.textContent.replace('→ ','').trim(); send(); }
+
+// ---- VASU AI specialized modes ----
+function startMode(mode){
+  document.getElementById('ai').scrollIntoView({behavior:'smooth'});
+  const prompts = {
+    recruiter: "I'm a recruiter. I'm hiring for a Full Stack / Backend role — give me a recruiter-style evaluation of Vasu with target role match, core skills, relevant projects, evidence, discussion areas, and a recommendation.",
+    '30sec': "I have 30 seconds. Give me the quick pitch: who Vasu is, what he builds, his core skills, his strongest project, and evidence, then tell me the next action I should take.",
+    convince: "I have two minutes — convince me. Walk me through his profile, strongest project, its architecture, technical evidence, GitHub, and resume."
+  };
+  const p = prompts[mode];
+  if(!p) return;
+  inpEl.value = p;
+  send();
+}
 
 // ---- Entry laptop animation (plays once when site loads) ----
 window.addEventListener('load', ()=>{
