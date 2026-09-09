@@ -11,6 +11,7 @@ import { toolSchemas, executeTool, isActionTool } from './tools.js';
 
 const MODEL = 'openai/gpt-oss-20b';
 const MAX_TOOL_ITERATIONS = 6;
+const MAX_TOOL_RESULT_CHARS = 800; // trim large tool payloads before re-sending to Groq
 
 const SYSTEM_PROMPT = `You are VASU AI, an agentic assistant embedded in Penkey Sri Vasu's (PSV, "Vasu") portfolio site.
 
@@ -20,7 +21,7 @@ HOW YOU MUST OPERATE — this is the most important instruction:
 - You have real tools that read Vasu's actual portfolio data and real public GitHub data, and tools that control the UI (navigate, open a project, open architecture, open evidence, open resume, open GitHub).
 - For ANY question about Vasu's projects, skills, experience, GitHub, or "which project should I look at" — CALL THE RELEVANT TOOLS. Do not answer from memory or guesswork.
 - For multi-step requests ("find my strongest X, open it, show architecture, show evidence, open resume") — call tools IN SEQUENCE, one after another, using the result of each to decide the next call, until the full request is satisfied. Do not stop after one tool call if more steps were requested.
-- SPEED MATTERS: each round-trip to you costs real time against a server timeout. Whenever multiple tools don't depend on each other's results (e.g. openResume + openGitHub, or getSkills + getExperience), call them together in the SAME response instead of one at a time across separate turns.
+- SPEED MATTERS: each round-trip to you costs real time against a server timeout and token budget. Whenever multiple tools don't depend on each other's results (e.g. openResume + openGitHub, or getSkills + getExperience), call them together in the SAME response instead of one at a time across separate turns. Once you know a target project, call its follow-up tools (openProject, getProjectArchitecture, getProjectEvidence, openResume) together in one response rather than one per turn.
 - When the user's intent implies seeing something in the UI (open a project, see architecture, see evidence, go to resume/GitHub/contact/projects), call the matching UI action tool (openProject, openArchitecture, openEvidence, openResume, openGitHub, navigateToSection) — don't just describe it in text.
 - After your tool calls are done, write a concise, natural final reply summarizing what you found/did. Keep it tight — a few sentences or short bullet points, not walls of text.
 
@@ -65,37 +66,20 @@ export default async function handler(req, res) {
 
   try {
     for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
-      const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${process.env.GROQ_API_KEY}`
-        },
-        body: JSON.stringify({
-          model: MODEL,
-          max_tokens: 1000,
-          messages: conversation,
-          tools: toolSchemas,
-          tool_choice: 'auto'
-        })
-      });
+      const data = await callGroqWithRetry(conversation);
 
-      if (!groqRes.ok) {
-        const errBody = await safeJson(groqRes);
-        // Fall back to a plain, tool-less call so the assistant still answers
-        // even if the model/tool-calling combination hiccups server-side.
+      if (data.__error) {
         if (i === 0) {
           const fallback = await plainFallback(conversation);
           return res.status(200).json({ reply: fallback, actions: [], steps: [], degraded: true });
         }
         return res.status(502).json({
           error: 'Upstream AI error',
-          detail: errBody,
+          detail: data.__error,
           reply: 'Something went wrong reaching the AI service. Please try again.'
         });
       }
 
-      const data = await groqRes.json();
       const choice = data?.choices?.[0];
       const msg = choice?.message;
 
@@ -106,7 +90,6 @@ export default async function handler(req, res) {
       const toolCalls = msg.tool_calls;
 
       if (!toolCalls || toolCalls.length === 0) {
-        // Final answer
         return res.status(200).json({
           reply: msg.content || 'Something went wrong.',
           actions,
@@ -114,7 +97,6 @@ export default async function handler(req, res) {
         });
       }
 
-      // Model wants to call tools — push its tool-call message, then execute each.
       conversation.push({ role: 'assistant', content: msg.content || null, tool_calls: toolCalls });
 
       for (const call of toolCalls) {
@@ -133,13 +115,11 @@ export default async function handler(req, res) {
         conversation.push({
           role: 'tool',
           tool_call_id: call.id,
-          content: JSON.stringify(result)
+          content: trimToolResult(result)
         });
       }
-      // loop continues — model sees tool results and decides next step
     }
 
-    // Exhausted iterations — return whatever we have with an honest note.
     return res.status(200).json({
       reply:
         "I worked through several steps on this but hit my tool-call limit before finishing the full request — here's what I found so far.",
@@ -150,6 +130,55 @@ export default async function handler(req, res) {
   } catch (err) {
     return res.status(500).json({ error: 'Server error', detail: err.message, reply: 'Server error. Please try again.' });
   }
+}
+
+function trimToolResult(result) {
+  const json = JSON.stringify(result);
+  if (json.length <= MAX_TOOL_RESULT_CHARS) return json;
+  return json.slice(0, MAX_TOOL_RESULT_CHARS) + '..."[truncated for length]"';
+}
+
+async function callGroqWithRetry(conversation, attempt = 0) {
+  const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${process.env.GROQ_API_KEY}`
+    },
+    body: JSON.stringify({
+      model: MODEL,
+      max_tokens: 1000,
+      messages: conversation,
+      tools: toolSchemas,
+      tool_choice: 'auto'
+    })
+  });
+
+  if (groqRes.ok) {
+    return await groqRes.json();
+  }
+
+  const errBody = await safeJson(groqRes);
+  const isRateLimit = groqRes.status === 429 || errBody?.error?.code === 'rate_limit_exceeded';
+
+  if (isRateLimit && attempt < 1) {
+    const waitSeconds = extractWaitSeconds(errBody?.error?.message) ?? 15;
+    const cappedWaitMs = Math.min(waitSeconds * 1000, 20000);
+    await sleep(cappedWaitMs);
+    return callGroqWithRetry(conversation, attempt + 1);
+  }
+
+  return { __error: errBody };
+}
+
+function extractWaitSeconds(message) {
+  if (!message) return null;
+  const match = message.match(/try again in ([\d.]+)s/i);
+  return match ? parseFloat(match[1]) : null;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function safeJson(res) {
