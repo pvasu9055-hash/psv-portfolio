@@ -23,6 +23,7 @@ const SUGGESTIONS = [
   'Which projects use Node.js?'
 ];
 const MAX_HISTORY = 8;
+const MAX_BODY = 12000; // server rejects bodies over 16 KB
 const ALLOWED = allowedUrls();
 const isAllowedUrl = (u) => ALLOWED.has(u) || /^mailto:pvasu9055@gmail\.com$/.test(u);
 const narrow = () => window.matchMedia('(max-width: 640px)').matches;
@@ -159,6 +160,20 @@ export function createAssistant(page) {
     if (q) ask(q);
   });
 
+  // Newest turns first, within the server's limits (12 messages, 16 KB body).
+  function requestBody() {
+    const picked = [];
+    let size = 40;
+    for (let i = history.length - 1; i >= 0 && picked.length < MAX_HISTORY; i--) {
+      const len = JSON.stringify(history[i]).length + 1;
+      if (size + len > MAX_BODY) break;
+      picked.unshift(history[i]);
+      size += len;
+    }
+    while (picked.length && picked[0].role !== 'user') picked.shift();
+    return JSON.stringify({ messages: picked });
+  }
+
   async function ask(question) {
     if (busy) return;
     const q = question.slice(0, 1000);
@@ -179,7 +194,7 @@ export function createAssistant(page) {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: history.slice(-MAX_HISTORY) }),
+        body: requestBody(),
         signal: AbortSignal.timeout(30000)
       });
       let body = null;
@@ -212,7 +227,8 @@ export function createAssistant(page) {
       }
     }
     thinking.remove();
-    history.push({ role: 'assistant', content: data.reply.slice(0, 3500) });
+    // Only server replies carry a signature; local fallback answers aren't sent back as history.
+    if (typeof data.sig === 'string' && data.reply.length <= 4000) history.push({ role: 'assistant', content: data.reply, sig: data.sig });
     while (history.length > 12) history.shift();
     await renderAnswer(data);
   }

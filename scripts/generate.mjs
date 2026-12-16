@@ -69,6 +69,8 @@ function head() {
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/newsreader-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/ibmplexsans-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/newsreader-italic-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="assets/js/page-actions.js">
 <link rel="stylesheet" href="assets/css/site.css">
 <script src="assets/js/theme-init.js"></script>
 <script type="module" src="assets/js/app.js"></script>
@@ -174,7 +176,7 @@ function architecture(p) {
   return html`<div class="arch" data-arch="${esc(p.id)}">
   <p class="arch__summary">${esc(a.summary)}</p>
   <div class="arch__diagram" role="group" aria-label="${esc(p.name)} architecture components. Select a component to see its responsibility and connections.">
-    ${map(a.layers, (layer, li) => `<div class="arch__layer"><p class="arch__layer-name">${esc(layer)}</p>${map(a.nodes.filter((n) => n.layer === li), (n) => `<button type="button" class="arch__node" data-node="${esc(n.id)}" data-links="${esc(n.links.join(' '))}" aria-pressed="false" aria-controls="arch-detail-${esc(p.id)}">${esc(n.label)}</button>`)}</div>`)}
+    ${map(a.layers, (layer, li) => `<div class="arch__layer"><p class="arch__layer-name">${esc(layer)}</p>${map(a.nodes.filter((n) => n.layer === li), (n) => `<button type="button" class="arch__node" data-node="${esc(n.id)}" data-links="${esc(n.links.join(' '))}" aria-pressed="false" aria-controls="arch-detail-${esc(p.id)}" disabled>${esc(n.label)}</button>`)}</div>`)}
   </div>
   <div class="arch__detail" id="arch-detail-${esc(p.id)}" aria-live="polite"></div>
   <dl class="arch__list">

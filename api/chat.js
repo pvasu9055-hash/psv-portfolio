@@ -4,6 +4,7 @@ import { validateChatRequest } from '../lib/agent/validate.js';
 import { storeFromEnv, checkClient, consumeAiBudget, clientKeyFromRequest } from '../lib/agent/ratelimit.js';
 import { runChat } from '../lib/agent/orchestrator.js';
 import { fallbackAnswer } from '../lib/router.js';
+import { historyKey, signReply, trustedHistory } from '../lib/agent/history.js';
 
 function send(res, status, body, extraHeaders = {}) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -33,6 +34,8 @@ function log(entry) {
  */
 export function createHandler({ env = process.env, fetchImpl = globalThis.fetch, store } = {}) {
   const limiterStore = store || storeFromEnv(env, fetchImpl);
+  const hKey = historyKey(env);
+  const signed = (body) => (typeof body.reply === 'string' ? { ...body, sig: signReply(body.reply, hKey) } : body);
   return async function handler(req, res) {
     const started = Date.now();
     if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' });
@@ -69,14 +72,15 @@ export function createHandler({ env = process.env, fetchImpl = globalThis.fetch,
     }
 
     try {
-      const out = await runChat({ messages: v.messages, aiAllowed, denyReason, apiKey: env.GROQ_API_KEY, model: env.GROQ_MODEL || undefined, fetchImpl });
+      const messages = trustedHistory(v.messages, hKey);
+      const out = await runChat({ messages, aiAllowed, denyReason, apiKey: env.GROQ_API_KEY, model: env.GROQ_MODEL || undefined, fetchImpl });
       log({ status: out.status, client: clientKey.slice(0, 8), store: limit.store, ...out.log, ms: Date.now() - started });
-      return send(res, out.status, out.body);
+      return send(res, out.status, signed(out.body));
     } catch {
       // Last line of defence: still grounded, never an error page.
       const fb = fallbackAnswer(v.messages[v.messages.length - 1].content);
       log({ status: 200, source: 'fallback', reason: 'exception', ms: Date.now() - started });
-      return send(res, 200, { reply: fb.reply, source: 'fallback', actions: fb.actions, refs: fb.refs, steps: [], notice: 'Something went wrong on the server, so this answer comes directly from the portfolio data.' });
+      return send(res, 200, signed({ reply: fb.reply, source: 'fallback', actions: fb.actions, refs: fb.refs, steps: [], notice: 'Something went wrong on the server, so this answer comes directly from the portfolio data.' }));
     }
   };
 }

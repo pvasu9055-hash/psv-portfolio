@@ -214,3 +214,18 @@ describe('knowledge helpers', () => {
     assert.ok(search('docsign').some((x) => x.type === 'project' && x.id === 'docsign'));
   });
 });
+
+describe('employment-claim gate', async () => {
+  const { unsupportedEmployment } = await import('../lib/agent/orchestrator.js');
+  test('flags claimed employers other than PACPL', () => {
+    assert.equal(unsupportedEmployment('Vasu worked at Google for two years.').length, 1);
+    assert.equal(unsupportedEmployment('He was a senior engineer at Microsoft.').length, 1);
+    assert.equal(unsupportedEmployment('He is employed by Infosys.').length, 1);
+  });
+  test('allows the real role and non-employment wording', () => {
+    assert.deepEqual(unsupportedEmployment('He works at PACPL as an AI Automation Intern.'), []);
+    assert.deepEqual(unsupportedEmployment('He works at PPS Anantams Corporation Pvt Ltd.'), []);
+    assert.deepEqual(unsupportedEmployment('He completed the Deloitte job simulation on Forage.'), []);
+    assert.deepEqual(unsupportedEmployment('He worked with React and worked on DocSign.'), []);
+  });
+});
