@@ -41,10 +41,10 @@ describe('CSP compatibility', () => {
     assert.ok(get('Referrer-Policy'));
     assert.ok(get('Permissions-Policy'));
   });
-  test('the apex → www redirect is preserved', () => {
-    const r = vercel.redirects.find((x) => x.has?.[0]?.value === 'vasutech.online');
-    assert.equal(r.destination, 'https://www.vasutech.online/:path*');
-    assert.equal(r.permanent, true);
+  test('vasutech.online is canonical; no host redirect in code (Vercel domain settings own it, so no redirect loop)', () => {
+    assert.ok(!(vercel.redirects || []).some((x) => (x.has || []).some((h) => h.type === 'host')));
+    assert.match(html, /<link rel="canonical" href="https:\/\/vasutech\.online\/">/);
+    assert.doesNotMatch(html, /www\.vasutech\.online/);
   });
 });
 

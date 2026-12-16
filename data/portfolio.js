@@ -16,12 +16,12 @@
 // ============================================================
 
 export const SITE = {
-  url: 'https://www.vasutech.online/',
+  url: 'https://vasutech.online/',
   title: 'Penkey Sri Vasu — AI Automation Intern & Software Engineer',
   description:
     'Field notes from Penkey Sri Vasu, AI Automation Intern at PPS Anantams Corporation (PACPL): automation research, proofs of concept, and four full-stack projects with public code.',
   resume: { href: 'resume%20(1).pdf', downloadName: 'Penkey-Sri-Vasu-Resume.pdf' },
-  ogImage: 'https://www.vasutech.online/assets/img/og-card.jpg'
+  ogImage: 'https://vasutech.online/assets/img/og-card.jpg'
 };
 
 export const EVIDENCE = {
@@ -70,7 +70,7 @@ export const profile = {
 export const contact = {
   email: 'pvasu9055@gmail.com',
   github: 'https://github.com/pvasu9055-hash',
-  portfolio: 'https://www.vasutech.online/',
+  portfolio: 'https://vasutech.online/',
   // A personal LinkedIn URL has not been provided; the link stays hidden until it is.
   linkedin: null
 };
