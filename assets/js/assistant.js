@@ -135,7 +135,9 @@ export function createAssistant(page) {
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(active - 1, -1)); }
     else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); go(current[active]); }
   });
-  input.addEventListener('blur', () => setTimeout(hideResults, 120));
+  // Delay lets a click on a result land first; re-check focus so a stale timer
+  // (close → reopen → type within the delay) can't hide fresh results.
+  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) hideResults(); }, 120));
 
   function go(r) {
     hideResults();

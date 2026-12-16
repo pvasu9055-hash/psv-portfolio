@@ -240,7 +240,12 @@ try {
   await check('live search suggests and navigates with the keyboard', async () => {
     await page.keyboard.press('Control+k');
     await page.fill('#ask-input', 'pgvec');
-    await page.waitForSelector('#ask-results:not([hidden]) li');
+    try {
+      await page.waitForSelector('#ask-results:not([hidden]) li', { timeout: 5000 });
+    } catch {
+      const st = await page.evaluate(() => ({ open: document.querySelector('[data-assistant]').open, val: document.querySelector('#ask-input').value, hidden: document.querySelector('#ask-results').hidden, n: document.querySelectorAll('#ask-results li').length, active: document.activeElement.id || document.activeElement.tagName, expanded: document.querySelector('#ask-input').getAttribute('aria-expanded') }));
+      throw new Error(`no results: ${JSON.stringify(st)}`);
+    }
     await page.keyboard.press('ArrowDown');
     expect(await page.getAttribute('#ask-input', 'aria-activedescendant') === 'ask-r-0', 'no activedescendant');
     await page.keyboard.press('Escape');
