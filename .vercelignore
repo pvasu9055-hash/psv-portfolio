@@ -1,0 +1,6 @@
+tests
+scripts
+docs
+node_modules
+*.md
+!README.md
