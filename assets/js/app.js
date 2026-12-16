@@ -4,7 +4,8 @@
 // interaction. If it fails to load, the page stays fully usable, and each
 // feature is initialised in isolation so one failure can't disable the rest.
 // ============================================================
-import { openCaseStudy, navigateTo, toast, scrollToEl } from './page-actions.js';
+import { openCaseStudy, navigateTo, toast, scrollToEl, reducedMotion } from './page-actions.js';
+import { initScenes, initHero, initJourney, initIris, initMotionToggle } from './motion.js';
 
 const root = document.documentElement;
 const $ = (sel, ctx = document) => ctx.querySelector(sel);
@@ -26,6 +27,9 @@ export function showSkill(id, { focus = false } = {}) {
   const src = document.getElementById(`skill-${id}`);
   if (!src || !viewer) return false;
   viewer.replaceChildren(...[...src.childNodes].map((c) => c.cloneNode(true)));
+  viewer.classList.remove('is-new');
+  void viewer.offsetWidth;
+  viewer.classList.add('is-new');
   $$('[data-skill]').forEach((c) => c.setAttribute('aria-current', String(c.dataset.skill === id)));
   if (focus && window.matchMedia('(max-width: 960px)').matches) scrollToEl(viewer);
   return true;
@@ -62,16 +66,32 @@ feature('theme', () => {
   if (!btn) return;
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
   const effective = () => root.getAttribute('data-theme') || (systemDark.matches ? 'dark' : 'light');
-  const sync = () => btn.setAttribute('aria-label', `Switch to ${effective() === 'dark' ? 'light' : 'dark'} theme`);
+  const sync = () => btn.setAttribute('aria-label', `Switch to the ${effective() === 'dark' ? 'day' : 'night'} workshop`);
   btn.addEventListener('click', () => {
     const next = effective() === 'dark' ? 'light' : 'dark';
-    root.setAttribute('data-theme', next);
-    try { localStorage.setItem('theme', next); } catch { /* private mode: not persisted */ }
-    sync();
+    const apply = () => {
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('theme', next); } catch { /* private mode: not persisted */ }
+      sync();
+    };
+    // Lights on / lights off: the new theme spreads out from the lamp switch.
+    if (document.startViewTransition && !reducedMotion() && !root.classList.contains('mode-recruiter')) {
+      const r = btn.getBoundingClientRect();
+      root.style.setProperty('--vt-x', `${Math.round(r.left + r.width / 2)}px`);
+      root.style.setProperty('--vt-y', `${Math.round(r.top + r.height / 2)}px`);
+      document.startViewTransition(apply);
+    } else apply();
   });
   systemDark.addEventListener?.('change', sync);
   sync();
 });
+
+// ---------------------------------------------------------------- cartoon motion
+feature('scenes', initScenes);
+feature('hero', initHero);
+feature('motion-toggle', initMotionToggle);
+feature('journey', initJourney);
+feature('iris', initIris);
 
 // ---------------------------------------------------------------- copy email
 feature('copy', () => {

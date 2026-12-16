@@ -19,7 +19,7 @@ export const SITE = {
   url: 'https://vasutech.online/',
   title: 'Penkey Sri Vasu — AI Automation Intern & Software Engineer',
   description:
-    'Field notes from Penkey Sri Vasu, AI Automation Intern at PPS Anantams Corporation (PACPL): automation research, proofs of concept, and four full-stack projects with public code.',
+    'Portfolio of Penkey Sri Vasu, AI Automation Intern at PPS Anantams Corporation (PACPL): automation research, proofs of concept, and four full-stack projects with public code.',
   resume: { href: 'resume%20(1).pdf', downloadName: 'Penkey-Sri-Vasu-Resume.pdf' },
   ogImage: 'https://vasutech.online/assets/img/og-card.jpg'
 };
@@ -84,7 +84,7 @@ export const education = [
 export const story = [
   "I grew up in Kakinada, on the Andhra coast, and moved across the country to Vadodara to study computer science. The habit that stuck from those first years wasn't a language or a framework. It was taking things apart until I could explain why they worked, and writing down what I found.",
   "My own projects taught me most of what I know about shipping. A document-signing app needed an audit trail before it needed a nicer button. A Spring Boot safety app showed me how quickly “real-time” becomes a promise you have to keep. A skill matcher's bug, where “Java” quietly matched “JavaScript”, taught me more than its features did. And a code reviewer made me split one large AI prompt into four narrow agents.",
-  "As an AI Automation Intern at PACPL, I now spend most of my time on the questions that come before the code. Is this worth automating? Which tool fits, and what does it cost? What breaks if we do it? I research, compare, prototype and write up what held and what didn't. That's where the field-notes idea on this site comes from."
+  "As an AI Automation Intern at PACPL, I now spend most of my time on the questions that come before the code. Is this worth automating? Which tool fits, and what does it cost? What breaks if we do it? I research, compare, prototype and write up what held and what didn't. This site is where I keep that record for my own projects."
 ];
 
 export const method = [

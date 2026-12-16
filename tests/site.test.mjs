@@ -118,3 +118,37 @@ describe('links and assets', () => {
     }
   });
 });
+
+describe('cartoon artwork (V3)', () => {
+  const heads = [...html.matchAll(/<g class="ag-head">[\s\S]*?<path class="ag-curl"[^>]*\/>\s*<\/g>/g)].map((m) => m[0]);
+  test('the character is drawn from one definition: every appearance has an identical face', () => {
+    assert.ok(heads.length >= 7, `expected the character in at least 7 places, found ${heads.length}`);
+    for (const h of heads) assert.equal(h, heads[0]);
+  });
+  test('every illustrated scene is named for assistive technology, and decorative art is hidden', () => {
+    for (const [tag] of html.matchAll(/<svg\b[^>]*>/g)) {
+      if (/role="(?:img|group|button)"/.test(tag)) {
+        const m = /aria-labelledby="([^"]+)"|aria-label="[^"]+"/.exec(tag);
+        assert.ok(m, `role=img without a name: ${tag.slice(0, 120)}`);
+        if (m[1]) assert.match(html, new RegExp(`<(?:title|desc) id="${m[1]}">[^<]{20,}`), m[1]);
+      } else {
+        assert.match(tag, /aria-hidden="true"|class="vasu |class="scene__bg/, `unlabelled svg: ${tag.slice(0, 120)}`);
+      }
+    }
+  });
+  test('the cartoon is labelled as an illustration wherever it stands in for the person', () => {
+    assert.match(text, /The workshop\. Illustration: cartoon Vasu/);
+    assert.match(text, /Illustration, not a photograph: the cartoon Vasu/);
+  });
+  test('recruiter mode and the iris transition are in the markup; artwork needs no network request', () => {
+    assert.match(html, /data-mode-bar/);
+    assert.ok((html.match(/data-mode-toggle/g) || []).length >= 2);
+    assert.match(html, /class="iris"/);
+    assert.doesNotMatch(html, /<image\b|xlink:href="http|href="http[^"]*\.(?:svg|png|json|lottie)"/i);
+  });
+  test('ids inside inline SVG are unique', () => {
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    const dup = ids.filter((id, i) => ids.indexOf(id) !== i);
+    assert.deepEqual(dup, []);
+  });
+});

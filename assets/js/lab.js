@@ -4,6 +4,13 @@
 // a network, a company system, or a payment provider.
 // ============================================================
 
+const SVG = 'http://www.w3.org/2000/svg';
+const sv = (tag, attrs = {}, ...kids) => {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  for (const c of kids.flat()) if (c != null) n.append(c);
+  return n;
+};
 const h = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -45,7 +52,32 @@ export function rankProviders(weights) {
   return { rows, lead, next, deciding, weakest, total };
 }
 
-function initMatrix(host) {
+// One flask per provider; liquid height = weighted average out of 5.
+function buildFlasks(host) {
+  if (!host) return () => {};
+  const glass = 'M24 4h16v22l18 44q3 10-8 10H14q-11 0-8-10l18-44z';
+  const flasks = PROVIDERS.map((p) => {
+    const liq = sv('rect', { class: 'flask__liq', x: '0', y: '8', width: '64', height: '76' });
+    const fig = h('figure', { class: 'flask' },
+      sv('svg', { viewBox: '0 0 64 84', 'aria-hidden': 'true' },
+        sv('defs', {}, sv('clipPath', { id: `flask-clip-${p.id}` }, sv('path', { d: glass }))),
+        sv('g', { 'clip-path': `url(#flask-clip-${p.id})` }, liq),
+        sv('path', { class: 'flask__glass', d: glass })),
+      h('figcaption', {}, p.name));
+    return { p, fig, liq };
+  });
+  host.replaceChildren(...flasks.map((f) => f.fig));
+  return (r) => {
+    for (const f of flasks) {
+      const row = r.rows.find((x) => x.id === f.p.id);
+      f.liq.style.transform = `scaleY(${r.total ? (row.avg / 5).toFixed(3) : 0})`;
+      f.fig.classList.toggle('is-lead', !!r.total && r.lead.id === f.p.id && Math.abs(r.lead.avg - r.next.avg) >= 0.005);
+    }
+  };
+}
+
+function initMatrix(host, flaskHost) {
+  const drawFlasks = buildFlasks(flaskHost);
   const weights = Object.fromEntries(CRITERIA.map((c) => [c.id, c.weight]));
   const tbody = h('tbody');
   const result = h('p', { class: 'matrix__result', 'aria-live': 'polite' });
@@ -61,6 +93,7 @@ function initMatrix(host) {
 
   function update() {
     const r = rankProviders(weights);
+    drawFlasks(r);
     tbody.replaceChildren(
       ...CRITERIA.map((c) => h('tr', {}, h('td', {}, c.label), h('td', {}, String(weights[c.id])), PROVIDERS.map((p) => h('td', {}, String(p.scores[c.id]))))),
       h('tr', { class: 'is-top' }, h('td', {}, 'Weighted average'), h('td', {}, '—'), PROVIDERS.map((p) => h('td', {}, r.total ? r.rows.find((x) => x.id === p.id).avg.toFixed(2) : '—')))
@@ -156,7 +189,33 @@ export function runNaive(events, opts) {
   return { lines, state, fulfilments, stats: null };
 }
 
-function initSim(host) {
+/** Per-event outcome from a handler log: the last line logged for each delivery (its final result). */
+export function eventOutcomes(lines) {
+  const out = [];
+  for (const [cls, text] of lines) {
+    const m = /received (evt_\d+)/.exec(text);
+    if (cls === 'dim' && m) out.push({ id: m[1], cls: null });
+    else if (out.length) out[out.length - 1].cls = cls;
+  }
+  return out;
+}
+
+function drawPipeline(host, lines) {
+  if (!host) return;
+  const MARK = { ok: '✓', err: '✕', warn: '↺' };
+  host.replaceChildren(...eventOutcomes(lines).map((e, i) => {
+    const li = h('li', { class: `env env--${e.cls || 'ok'}` },
+      sv('svg', { viewBox: '0 0 46 34' },
+        sv('rect', { class: 'env__body', x: '2', y: '2', width: '42', height: '30', rx: '3' }),
+        sv('path', { class: 'env__flap', d: 'M2 4l21 15l21-15' }),
+        sv('text', { class: 'env__mark', x: '36', y: '30', 'text-anchor': 'middle' }, MARK[e.cls] || '·')),
+      e.id.replace('evt_', '#'));
+    li.style.setProperty('--i', i);
+    return li;
+  }));
+}
+
+function initSim(host, pipeHost) {
   const opts = [
     ['duplicate', 'Deliver the capture event twice'],
     ['outOfOrder', 'Deliver events out of order'],
@@ -176,6 +235,7 @@ function initSim(host) {
     const events = buildEvents(o);
     const r = kind === 'safe' ? runSafe(events, o) : runNaive(events, o);
     logEl.replaceChildren(...r.lines.map(([cls, text]) => h('li', { class: cls }, text)));
+    drawPipeline(pipeHost, r.lines);
     if (kind === 'safe') {
       summary.textContent = `Safe handler: final state “${r.state}”, fulfilled ${r.fulfilments} time${r.fulfilments === 1 ? '' : 's'}. ${r.stats.rejected} forged rejected, ${r.stats.duplicates} duplicate ignored, ${r.stats.stale} stale ignored, ${r.stats.retries} retr${r.stats.retries === 1 ? 'y' : 'ies'}.`;
     } else {
@@ -195,6 +255,6 @@ function initSim(host) {
 export function initLab(root) {
   const m = root.querySelector('[data-matrix]');
   const s = root.querySelector('[data-sim]');
-  if (m) initMatrix(m);
-  if (s) initSim(s);
+  if (m) initMatrix(m, root.querySelector('[data-flasks]'));
+  if (s) initSim(s, root.querySelector('[data-pipeline]'));
 }

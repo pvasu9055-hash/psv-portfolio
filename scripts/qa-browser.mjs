@@ -52,6 +52,9 @@ async function open(opts = {}, url = BASE) {
   return page;
 }
 async function waitForScrollEnd(p) {
+  // section navigation plays an iris wipe first; the jump happens mid-wipe
+  await p.waitForTimeout(60);
+  await p.waitForFunction(() => !document.documentElement.classList.contains('is-irising'), null, { timeout: 5000 });
   let last = -1;
   for (let i = 0; i < 40; i++) {
     await p.waitForTimeout(120);
@@ -69,6 +72,10 @@ try {
     for (const w of WIDTHS) {
       await check(`${w}px ${theme}: no horizontal overflow, no errors`, async () => {
         const page = await open({ viewport: { width: w, height: w < 800 ? 800 : 900 }, colorScheme: theme, isMobile: w < 800, hasTouch: w < 800 });
+        // scroll through once so lazily initialised content (lab) is laid out too
+        await page.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 700) { scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 25)); } scrollTo({ top: 0, behavior: 'instant' }); });
+        await page.waitForSelector('.flask', { timeout: 5000 });
+        await page.waitForTimeout(300);
         const over = await page.evaluate(() => {
           const vw = document.documentElement.clientWidth;
           return [...document.querySelectorAll('body *')].filter((e) => {
@@ -154,8 +161,11 @@ try {
   await check('theme toggle persists across reloads', async () => {
     const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await page.click('[data-theme-toggle]');
+    await page.waitForFunction((b) => getComputedStyle(document.body).backgroundColor !== b, before, { timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(700); // view transition (lamp light spreading) finishes
     const after = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(before !== after, 'colour did not change');
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.s-night')).display !== 'none'), 'night scenery not shown in the night workshop');
     await page.reload({ waitUntil: 'networkidle' });
     const reloaded = await page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
     expect(reloaded[1] === after, `after reload ${reloaded.join(' ')}`);
@@ -217,6 +227,15 @@ try {
     const safe = await page.textContent('.sim__summary');
     expect(/fulfilled 1 time\b/.test(safe) && /1 forged rejected/.test(safe), safe);
     expect(!/fulfilled 1 time\b.*captured/.test(naive) || /refunded|authorized/.test(naive), naive);
+  });
+
+  await check('lab flasks follow the weighted ranking; envelopes show each event outcome', async () => {
+    const lead = await page.$$eval('.flask.is-lead figcaption', (f) => f.map((x) => x.textContent));
+    expect(lead.length === 1 && lead[0] === 'Provider A', `lead flask: ${lead}`);
+    const heights = await page.$$eval('.flask__liq', (ls) => ls.map((l) => l.getBoundingClientRect().height));
+    expect(heights[0] > heights[1] && heights[0] > heights[2], `liquid heights ${heights.map(Math.round)}`);
+    const envs = await page.$$eval('.pipeline .env', (es) => es.map((e) => e.className.replace('env env--', '')));
+    expect(envs.includes('err') && envs.length >= 4, `envelopes: ${envs}`);
   });
 
   await check('journal is hidden while there are no published articles', async () => {
@@ -317,7 +336,7 @@ try {
     await m.tap('.ask-fab');
     await m.waitForSelector('[data-assistant][open]');
     const box = await m.locator('[data-assistant]').boundingBox();
-    expect(box.width <= 390 && box.y + box.height >= 843, JSON.stringify(box));
+    expect(box.width >= 389 && box.width <= 391 && box.x <= 0.5 && box.y + box.height >= 843, `not a full-width bottom sheet: ${JSON.stringify(box)}`);
     await m.screenshot({ path: path.join(OUT, 'assistant-mobile-open.png') });
     await m.fill('#ask-input', 'Explain the architecture of CivilianShield');
     await m.keyboard.press('Enter');
@@ -347,6 +366,143 @@ try {
     await m.context().close();
   });
 
+  // ---------------------------------------------------------- cartoon experience
+  console.log('\nCartoon experience');
+  await check('hero: saying hello makes Vasu react (speech bubble + grin), then he settles', async () => {
+    const p = await open();
+    await p.waitForTimeout(1500); // automatic greeting
+    await p.click('[data-poke]');
+    await p.waitForTimeout(150);
+    const s1 = await p.evaluate(() => ({ text: document.querySelector('[data-bubble]').textContent, on: document.querySelector('[data-bubble]').classList.contains('is-on'), mood: document.getElementById('hero-vasu').dataset.mood, hop: document.getElementById('hero-vasu').classList.contains('is-poked') }));
+    expect(s1.on && s1.text.length > 10 && s1.mood === 'grin' && s1.hop, JSON.stringify(s1));
+    await p.waitForTimeout(1100);
+    expect(await p.evaluate(() => document.getElementById('hero-vasu').dataset.mood) === 'smile', 'mood did not reset');
+    noProblems(p);
+    await p.context().close();
+    return s1.text;
+  });
+
+  await check('hero: pupils follow the pointer (fine pointer only)', async () => {
+    const p = await open();
+    await p.mouse.move(5, 5);
+    await p.waitForTimeout(100);
+    const a = await p.evaluate(() => document.getElementById('hero-vasu').style.getPropertyValue('--lx'));
+    await p.mouse.move(1360, 700);
+    await p.waitForTimeout(100);
+    const b = await p.evaluate(() => document.getElementById('hero-vasu').style.getPropertyValue('--lx'));
+    expect(parseFloat(a) < 0 && parseFloat(b) > 0, `--lx ${a} → ${b}`);
+    await p.context().close();
+  });
+
+  await check('scenes off screen are paused; on-screen loops run', async () => {
+    const p = await open();
+    await p.waitForTimeout(500);
+    const r = await p.evaluate(() => {
+      const anims = document.getAnimations();
+      const inScene = (a, live) => { const s = a.effect?.target?.closest?.('.scene'); return s && s.classList.contains('is-live') === live; };
+      return { offRunning: anims.filter((a) => inScene(a, false) && a.playState === 'running').length, onRunning: anims.filter((a) => inScene(a, true) && a.playState === 'running').length, live: [...document.querySelectorAll('.scene.is-live')].map((s) => s.dataset.scene) };
+    });
+    expect(r.offRunning === 0, `${r.offRunning} animations running in off-screen scenes`);
+    expect(r.onRunning > 5 && r.live.includes('hero'), JSON.stringify(r));
+    await p.evaluate(() => document.getElementById('contact').scrollIntoView({ behavior: 'instant' }));
+    await p.waitForTimeout(400);
+    const hero = await p.evaluate(() => [document.querySelector('[data-scene="hero"]').classList.contains('is-live'), document.querySelector('[data-scene="contact"]').classList.contains('is-live')]);
+    expect(!hero[0] && hero[1], `hero live ${hero[0]}, contact live ${hero[1]}`);
+    await p.context().close();
+    return `${r.onRunning} loops running on screen, 0 off screen`;
+  });
+
+  await check('idle rest: visible scenes freeze after 12 s without input and wake on input', async () => {
+    const p = await open();
+    const running = () => p.evaluate(() => document.querySelector('[data-scene="hero"]').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
+    await p.waitForTimeout(13000);
+    const resting = await running();
+    await p.mouse.move(400, 400);
+    await p.waitForTimeout(150);
+    const awake = await running();
+    expect(resting === 0 && awake > 5, `running while resting ${resting}, after input ${awake}`);
+    await p.context().close();
+    return `${awake} hero loops resume on input`;
+  });
+
+  await check('set pieces play when a scene enters and can be replayed', async () => {
+    const p = await open();
+    const s = p.locator('[data-scene="docsign"]');
+    expect(!(await s.evaluate((e) => e.classList.contains('is-played'))), 'played before entering');
+    await s.scrollIntoViewIfNeeded();
+    await p.waitForTimeout(300);
+    expect(await s.evaluate((e) => e.classList.contains('is-played')), 'not played on entering');
+    await s.locator('[data-replay]').click();
+    const running = await s.evaluate((e) => e.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
+    expect(running > 0, 'replay did not restart the animation');
+    await p.context().close();
+  });
+
+  await check('section navigation: iris wipe, lands on the section, history updated', async () => {
+    const p = await open();
+    await p.click('.site-nav a[href="#lab"]');
+    await p.waitForTimeout(120);
+    const mid = await p.evaluate(() => document.querySelector('.iris').className);
+    expect(/is-closing/.test(mid), `iris state mid-way: ${mid}`);
+    await waitForScrollEnd(p);
+    const r = await p.evaluate(() => [Math.round(document.getElementById('lab').getBoundingClientRect().top), location.hash, document.activeElement.id]);
+    expect(Math.abs(r[0]) < 140 && r[1] === '#lab' && r[2] === 'lab', JSON.stringify(r));
+    await p.context().close();
+  });
+
+  await check('recruiter mode: artwork off, brief first, persisted, and reversible', async () => {
+    const p = await open();
+    await p.click('.hero__actions [data-mode-toggle]');
+    await p.waitForTimeout(800);
+    const s = await p.evaluate(() => ({
+      on: document.documentElement.classList.contains('mode-recruiter'),
+      visibleScenes: [...document.querySelectorAll('.scene, .interlude')].filter((e) => e.getClientRects().length).length,
+      firstAfterHero: [...document.querySelectorAll('main > section[id]')].filter((e) => e.getClientRects().length).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[1]?.id,
+      running: document.getAnimations().filter((a) => a.playState === 'running').length,
+      bar: getComputedStyle(document.querySelector('[data-mode-bar]')).display
+    }));
+    expect(s.on && s.visibleScenes === 0 && s.firstAfterHero === 'recruiter' && s.bar !== 'none', JSON.stringify(s));
+    expect(s.running === 0, `${s.running} animations still running`);
+    await p.screenshot({ path: path.join(OUT, 'recruiter-mode-1366.png') });
+    await p.reload({ waitUntil: 'networkidle' });
+    expect(await p.evaluate(() => document.documentElement.classList.contains('mode-recruiter')), 'not persisted');
+    await p.click('[data-mode-exit]');
+    expect(!(await p.evaluate(() => document.documentElement.classList.contains('mode-recruiter'))), 'exit failed');
+    await p.reload({ waitUntil: 'networkidle' });
+    expect(!(await p.evaluate(() => document.documentElement.classList.contains('mode-recruiter'))), 'exit not persisted');
+    noProblems(p);
+    await p.context().close();
+    return `${s.running} running animations in recruiter mode`;
+  });
+
+  await check('recruiter link ?view=recruiter opens straight into recruiter mode with no artwork painted', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const p = await ctx.newPage();
+    await p.goto(`${BASE}?view=recruiter`, { waitUntil: 'networkidle' });
+    const r = await p.evaluate(() => [document.documentElement.classList.contains('mode-recruiter'), document.querySelector('.hero__stage').getClientRects().length]);
+    expect(r[0] && r[1] === 0, JSON.stringify(r));
+    await p.screenshot({ path: path.join(OUT, 'recruiter-mode-390.png') });
+    await ctx.close();
+  });
+
+  await check('assistant: mini-Vasu thinks while waiting, then reacts to the answer', async () => {
+    const p = await open();
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    await p.route('**/api/chat', async (route) => { await gate; route.continue(); });
+    await p.click('.ask-fab');
+    await p.waitForSelector('[data-assistant][open]');
+    await p.fill('#ask-input', "What is Vasu's current role?");
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(150);
+    const thinking = await p.evaluate(() => document.querySelector('.assistant__face').dataset.mood);
+    release();
+    await p.waitForFunction(() => document.querySelector('[data-log] .msg--bot') && !document.querySelector('[data-log] .thinking'), null, { timeout: 15000 });
+    const after = await p.evaluate(() => document.querySelector('.assistant__face').dataset.mood);
+    expect(thinking === 'think' && after === 'grin', `moods: ${thinking} → ${after}`);
+    await p.context().close();
+  });
+
   // ---------------------------------------------------------- resilience
   console.log('\nResilience');
   await check('JavaScript disabled: all content readable, JS-only controls hidden', async () => {
@@ -355,6 +511,8 @@ try {
       expect((await p.textContent('body')).includes(t), `missing "${t}"`);
     }
     expect(!(await p.isVisible('.ask-fab')), 'assistant button visible without JS');
+    expect(await p.isVisible('#hero-vasu'), 'hero artwork missing without JS');
+    expect(!(await p.isVisible('[data-poke]')) && !(await p.isVisible('[data-replay]')), 'JS-only scene controls visible without JS');
     expect(await p.isVisible('#nav-list a[href="#work"]'), 'nav not usable');
     await p.locator('#project-docsign details[data-panel="architecture"] > summary').click();
     expect(await p.locator('#project-docsign .arch__list').isVisible(), 'architecture list not visible without JS');
@@ -386,6 +544,18 @@ try {
     await ctx.close();
   });
 
+  await check('module bundle blocked → recruiter mode still toggles (owned by the sync script)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+    const p = await ctx.newPage();
+    await p.route('**/assets/js/app.js', (r) => r.abort());
+    await p.goto(BASE, { waitUntil: 'networkidle' });
+    await p.click('.hero__actions [data-mode-toggle]');
+    expect(await p.evaluate(() => document.documentElement.classList.contains('mode-recruiter')), 'did not enter');
+    await p.click('[data-mode-exit]');
+    expect(!(await p.evaluate(() => document.documentElement.classList.contains('mode-recruiter'))), 'did not exit');
+    await ctx.close();
+  });
+
   await check('module bundle blocked → mobile menu still works, no dead JS-only buttons shown', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const p = await ctx.newPage();
@@ -403,6 +573,11 @@ try {
     const p = await open({ reducedMotion: 'reduce' });
     const s = await p.evaluate(() => [getComputedStyle(document.documentElement).scrollBehavior, [...document.querySelectorAll('*')].filter((e) => { const cs = getComputedStyle(e); return parseFloat(cs.animationDuration) > 0.02 && cs.animationName !== 'none'; }).length]);
     expect(s[0] !== 'smooth' && s[1] === 0, JSON.stringify(s));
+    await p.click('.site-nav a[href="#skills"]');
+    await p.waitForTimeout(100);
+    const r = await p.evaluate(() => [document.querySelector('.iris').className, Math.round(document.getElementById('skills').getBoundingClientRect().top), getComputedStyle(document.querySelector('.sig-path')).strokeDashoffset]);
+    expect(r[0] === 'iris' && Math.abs(r[1]) < 140, `navigation under reduced motion: ${r}`);
+    expect(parseFloat(r[2]) === 0, `signature should show its final frame, dashoffset ${r[2]}`);
     await p.context().close();
   });
 

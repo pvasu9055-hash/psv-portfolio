@@ -79,6 +79,15 @@ export function createAssistant(page) {
   let active = -1;
   let current = [];
 
+  // Mini-Vasu's face mirrors the conversation state; purely decorative.
+  const faces = [...document.querySelectorAll('.mini-vasu')];
+  let moodTimer;
+  function mood(m, ms = 0, after = 'smile') {
+    clearTimeout(moodTimer);
+    faces.forEach((f) => { f.dataset.mood = m; });
+    if (ms) moodTimer = setTimeout(() => faces.forEach((f) => { f.dataset.mood = after; }), ms);
+  }
+
   function scrollLog() { log.scrollTop = log.scrollHeight; }
 
   function showSuggestions() {
@@ -96,6 +105,7 @@ export function createAssistant(page) {
       if (narrow()) dialog.showModal(); else dialog.show();
     }
     fabs.forEach((f) => { f.hidden = true; });
+    if (!busy) mood('grin', 1200);
     showSuggestions();
     input.focus();
     if (initial) ask(initial);
@@ -129,6 +139,7 @@ export function createAssistant(page) {
     if (i >= 0) input.setAttribute('aria-activedescendant', `ask-r-${i}`); else input.removeAttribute('aria-activedescendant');
   }
   input.addEventListener('input', renderResults);
+  input.addEventListener('focus', () => { if (!busy) mood('listen'); });
   input.addEventListener('keydown', (e) => {
     if (results.hidden) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive(Math.min(active + 1, current.length - 1)); }
@@ -137,7 +148,7 @@ export function createAssistant(page) {
   });
   // Delay lets a click on a result land first; re-check focus so a stale timer
   // (close → reopen → type within the delay) can't hide fresh results.
-  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) hideResults(); }, 120));
+  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) { hideResults(); if (!busy) mood('smile'); } }, 120));
 
   function go(r) {
     hideResults();
@@ -189,6 +200,7 @@ export function createAssistant(page) {
     scrollLog();
     busy = true;
     submit.disabled = true;
+    mood('think');
 
     let data = null;
     let note = null;
@@ -207,6 +219,7 @@ export function createAssistant(page) {
         thinking.remove();
         history.pop();
         log.append(el('div', { class: 'msg msg--bot' }, el('p', {}, body?.message ? `That message couldn’t be sent: ${body.message}` : 'That message couldn’t be sent.')));
+        mood('o', 1800);
         return;
       } else note = 'The assistant service is unavailable right now.';
     } catch {
@@ -232,6 +245,7 @@ export function createAssistant(page) {
     // Only server replies carry a signature; local fallback answers aren't sent back as history.
     if (typeof data.sig === 'string' && data.reply.length <= 4000) history.push({ role: 'assistant', content: data.reply, sig: data.sig });
     while (history.length > 12) history.shift();
+    if (data.notice) mood('sorry', 2600); else mood('grin', 1800);
     await renderAnswer(data);
   }
 
